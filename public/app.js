@@ -30,6 +30,7 @@ let outputElement = null;
 // separate levels for our input monitor and the peer, both feeding quadOutput
 let localGainNode = null;
 let peerGainNode = null;
+let peerInputNode = null; // fixed entry point for the peer's audio (metered here, before the fader)
 let peerAudioConnected = false;
 let peerMerger = null; // the peer's 4 channels, rebuilt on every (re)connect
 
@@ -139,7 +140,7 @@ function handleRemoteTrack(event) {
     audioTracks[i].connect(gainNode);
     gainNode.connect(merger, 0, i);
   }
-  merger.connect(peerGainNode);
+  merger.connect(peerInputNode);
   audioContext.resume();
 
   console.log('Peer audio tracks:', remoteAudioTracks.length,
@@ -160,6 +161,44 @@ function resetRemoteMedia() {
   remoteStream = new MediaStream();
   const remoteVideoEl = document.querySelector('#remoteVideo');
   if (remoteVideoEl.srcObject) remoteVideoEl.srcObject = remoteStream;
+}
+
+// --- Level meters ------------------------------------------------------------
+// 8 small bars, bottom right: our 4 input channels, then the peer's 4.
+const METER_FLOOR_DB = -60;
+const METER_RELEASE = 0.9; // per frame; rises instantly, falls smoothly
+const meters = []; // { analyser, fill, el, level }
+
+function startMeters(localSplitter, peerNode) {
+  const peerMeterSplitter = audioContext.createChannelSplitter(4);
+  peerNode.connect(peerMeterSplitter);
+  const meterEls = document.querySelectorAll('#meters .meter');
+  [localSplitter, peerMeterSplitter].forEach((splitter, group) => {
+    for (let i = 0; i < 4; i++) {
+      const analyser = audioContext.createAnalyser();
+      analyser.fftSize = 1024;
+      splitter.connect(analyser, i);
+      const el = meterEls[group * 4 + i];
+      meters.push({ analyser, el, fill: el.querySelector('.meter-fill'), level: 0 });
+    }
+  });
+  document.querySelector('#meters').hidden = false;
+  requestAnimationFrame(drawMeters);
+}
+
+const meterBuffer = new Float32Array(1024);
+function drawMeters() {
+  meters.forEach(meter => {
+    meter.analyser.getFloatTimeDomainData(meterBuffer);
+    let peak = 0;
+    for (const v of meterBuffer) peak = Math.max(peak, Math.abs(v));
+    const db = 20 * Math.log10(peak || 1e-6);
+    const target = Math.min(1, Math.max(0, (db - METER_FLOOR_DB) / -METER_FLOOR_DB));
+    meter.level = target > meter.level ? target : meter.level * METER_RELEASE;
+    meter.fill.style.transform = `scaleY(${meter.level})`;
+    meter.el.style.opacity = 0.35 + 0.65 * meter.level;
+  });
+  requestAnimationFrame(drawMeters);
 }
 
 // prints the peak of each channel of `node` every 2s for 20s, to see which
@@ -533,6 +572,12 @@ async function openUserMedia() {
   peerGainNode.channelInterpretation = 'discrete';
   peerGainNode.gain.value = sliderToGain(document.getElementById('peerGainSlider').value);
   peerGainNode.connect(quadOutput);
+  peerInputNode = audioContext.createGain();
+  peerInputNode.channelInterpretation = 'discrete';
+  peerInputNode.connect(peerGainNode);
+
+  // meters show the signal before the faders: what we send, and what the peer sends
+  startMeters(micSplitter, peerInputNode);
 
   outputElement = new Audio();
   outputElement.srcObject = quadOutput.stream;
