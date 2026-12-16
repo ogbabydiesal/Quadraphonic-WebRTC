@@ -52,6 +52,9 @@ function getAudioVideoInputDevices() {
 
 function init() {
   document.querySelector('#inDeviceBtn').addEventListener('click', getAudioVideoInputDevices);
+  document.querySelector('#inDeviceBtn').addEventListener('click', () => {
+    document.querySelector('#startHint').hidden = true;
+  });
   document.getElementById('audioInputSelect').addEventListener('change', async (e) => {
     inputDevice = e.target.value;
     console.log('Selected input device:', inputDevice);

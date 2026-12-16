@@ -286,3 +286,21 @@ label {
     transform: scaleY(0);
     transform-origin: bottom;
 }
+
+/* "click search sound and video devices to get started", centred in the main
+   area until the button is clicked */
+#startHint {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    max-width: calc(100vw - 32px);
+    text-align: center;
+    font-size: 1.1em;
+    z-index: 1;
+    pointer-events: none;
+}
+
+#startHint[hidden] {
+    display: none;
+}
